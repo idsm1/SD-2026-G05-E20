@@ -1,0 +1,125 @@
+PROMPTS UTILIZADOS CON IA - Práctica WaterManagement (Sistemas Distribuidos, curso 2026/2027)
+Repositorio: https://github.com/idsm1/SD-2026-G05-E20
+Autor de los prompts: Jorge Santonja Falcó
+Herramienta: Claude (Anthropic)
+Periodo: del 30/10/2026 al 08/11/2026
+
+Los prompts aparecen en orden y tal como se escribieron. Cuando el mensaje
+incluía una captura de pantalla o un archivo, se indica entre corchetes.
+
+======================================================================
+30/10/2026 - Revisión del proyecto y correcciones
+======================================================================
+
+1. Como te puedo subir un proyecto entero para que lo veas?
+
+2. https://github.com/idsm1/SD-2026-G05-E20
+
+3. Podrías fijarte en la rama jorge que es la que estoy trabajando?
+
+4. no encuentro el docstring de WM_CENTRAL.py
+
+5. Podrías revisar ahora?
+
+6. como lo arranco en local?
+
+7. [Captura de pantalla: error en GitHub Actions al iniciar sesión en Docker Hub]
+    me da error al iniciar sesion en docker hub
+
+8. A ver yo docker hub inicié sesión con la cuenta de github
+
+9. vale ya funciona que deberia aparecer?
+
+10. [Archivo adjunto: Practica_SD_WaterManagement_2026_2027_GuiaCorreccion.pdf]
+    Y podrías ver si todo funciona?
+
+11. Podrías volver a revisar y decirme como ejecutarlo?
+
+======================================================================
+01/11/2026 - Ejecución en local, despliegue en AWS e interfaz de Central
+======================================================================
+
+12. no me funciona pip install
+
+13. [Captura de pantalla: PowerShell con errores al ejecutar comandos de Linux; Python no encontrado]
+
+14. [Captura de pantalla: PowerShell, "python" y "py" no reconocidos]
+
+15. [Captura de pantalla: kafka-python ya instalado y error de Docker Desktop al hacer docker compose up]
+
+16. vale quiero hacer una prueba como en el laboratorio
+
+17. [Captura de pantalla: terminal de la EC2, error al lanzar docker compose con la IP]
+
+18. [Captura de pantalla: terminal de la EC2, conflicto con un contenedor "kafka" ya existente]
+
+19. [3 capturas de pantalla: error KafkaConnectionError ECONNREFUSED en el hilo de Kafka de WM_Central]
+
+20. podrías decirme como hacer la prueba completa dependiendo del código de master?
+
+21. No sale disponible
+
+22. [Captura de pantalla: terminales del monitor, el engine y el FO conectados a AWS]
+
+23. como tengo docker attach central abierto?
+
+24. [Captura de pantalla: terminal de la EC2, docker attach central vuelve al prompt]
+
+25. Vale ya funciona todo bien, solo que me gustaria que la central tuviese una interfaz algo
+    más pulida, empezando con que no se imprima todo de nuevo todo el rato sino que vayan
+    cambiando los valores
+
+26. [Captura de pantalla: terminal de la EC2, "cannot attach to a stopped container"]
+    esto es en la anterior version que estoy haciendo una prueba me dices que pasa?
+
+27. para sustituir en central que cambios tengo que hacer?
+
+28. quiero cambiar el codigo de WM_CENTRAL no reemplazar el archivo, que difiere de la versión
+    actual?
+
+29. vale funciona todo bien
+
+30. Una pregunta si yo cierro la pestaña ec2 de AWS la central sigue corriendo?
+
+31. [Captura de pantalla: pantalla de WM_Central con "Broker no disponible" tras cambiar la IP de la instancia]
+
+32. vale entonces ya está desplegada la central
+
+33. [Captura de pantalla: monitor con error "getaddrinfo failed" por una IP mal escrita]
+
+34. podrías ver el proyecto y decirme porque en el menú del engine no se imprime el menú después
+    del riego en vez de cuando empieza? Más que nada porque se queda muy arriba y deja de verse
+
+35. Al cerrar la pestaña de google dice que no es posible conectar a central
+
+======================================================================
+03/11/2026 - Preparación de la defensa y pruebas en el laboratorio
+======================================================================
+
+36. vale una pregunta, a que se refiere la guia de corrección en el primer apartadoa que todos
+    se despliegan sin necesidad de usar los entornos de compilación (IDE) para su corrección?
+
+37. ah vale vale no hace falta era por las dudas
+
+38. [Captura de pantalla: terminal Ubuntu del laboratorio, error "externally-managed-environment" al instalar kafka-python]
+
+39. [Captura de pantalla: monitor registrado y engine con "No module named 'kafka'"]
+
+40. [Captura de pantalla: error de pip "--user" dentro de un entorno virtual]
+
+41. Estoy probando en varios ordenadores y acabo de abrir el FO, he iniciado la estación WS-01,
+    el FO la ve desconectada, pero le he pedido un riego desde FO a esa estación, la estación se
+    ha puesto a regar y el FO ha dicho que imposible conectar con WM_CENTRAL
+
+42. ya se cual es el problema, la red es lenta, por lo que a la hora de conectarse al kafka y a
+    central hay un retardo de unos 20 segundos
+
+43. Los mensajes llegan con retardo y todos de golpe
+
+44. ya he cambiado lo de la espera ¿tengo que actualizar la central en ec2 de AWS verdad?
+
+45. para cambiar la espera en el engine es igual que en fo verdad?
+
+46. como se arreglaba el problema del retardo del fo?
+
+47. Al abrir varios FO como veo los contenedores que se crean
