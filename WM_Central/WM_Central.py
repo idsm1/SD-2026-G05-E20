@@ -18,6 +18,14 @@ KAFKA (con los engines y los FO). Central:
     envía wm.ordenes       -> START / DENEGADO a las estaciones
     envía wm.notificaciones-> AUTORIZADO / DENEGADO / PROGRESO / RESUMEN / AVISO a cada FO
     envía wm.estado_red    -> lista de estaciones con su estado (para que los FO la vean)
+    lee   wm.clima         -> alertas de clima de WM_W (llegan a través de API_Central)
+
+RELEASE 2 - CLIMA: si WM_W avisa de helada o lluvia en la ciudad de una estación, Central
+la para (Fuera de Servicio). Si estaba regando, el riego termina con normalidad y después
+pasa a Fuera de Servicio. Cuando se cancela la alerta, la estación vuelve a estar disponible
+(salvo que también esté parada desde el menú de Central).
+Además, Central guarda cada segundo el estado de las estaciones y sus mensajes en la BD
+para que API_Central se los pueda dar al Front.
 
 Las estaciones, operarios y riegos terminados se guardan en SQLite (bd.py). Al arrancar,
 las estaciones de la base de datos aparecen como DESCONECTADA hasta que su monitor conecta.
@@ -34,9 +42,9 @@ from datetime import datetime
 
 import bd
 import interfaz
-from interfaz import log, NEGRITA
+from interfaz import NEGRITA
 from config import (TOPIC_SOLICITUDES, TOPIC_ORDENES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS,
-                    TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED,
+                    TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED, TOPIC_CLIMA,
                     DISPONIBLE, REGANDO, FUGA, FUERA_SERVICIO, DESCONECTADA,
                     crear_topics, crear_productor, crear_consumidor, ESPERA)
 from protocolo import enviar, recibir, construir_trama, separar_trama
@@ -66,12 +74,28 @@ COLORES = {
 RESET = "\033[0m"
 
 conexiones_activas = 0
-# ID_ESTACION -> {ubicacion, estado, bloqueada, addr, riego}
+# ID_ESTACION -> {ubicacion, estado, bloqueada, alerta_clima, addr, riego}
+#   bloqueada    = parada a mano desde el menú de Central
+#   alerta_clima = parada por el clima (helada o lluvia, avisa WM_W)
 # riego = None, o el riego en curso: {id, fo, duracion, caudal, volumen, segundos}
 estaciones = {}
 lock = threading.Lock()     # protege el contador y el diccionario de estaciones
 productor = None            # productor de Kafka (None mientras no hay conexión con el broker)
 estado_kafka = "conectando..."
+
+
+def log(texto):
+    """Muestra el mensaje en la pantalla de Central y lo guarda en la BD para el Front."""
+    interfaz.log(texto)
+    try:
+        bd.guardar_mensaje("WM_Central", texto)
+    except Exception:
+        pass                    # si la BD falla, el mensaje al menos sale por pantalla
+
+
+def parada(datos):
+    """True si la estación tiene que estar Fuera de Servicio: parada a mano o por el clima."""
+    return datos["bloqueada"] or datos["alerta_clima"]
 
 
 # ------------------------------------------------------------- KAFKA: ENVIAR
@@ -134,6 +158,8 @@ def construir_panel(copia):
             linea += (f"{riego.get('caudal', 0.0):6.1f} L/min{riego.get('volumen', 0.0):8.1f} L"
                       f"  {riego['fo']:<8} "
                       f"{barra_progreso(riego.get('segundos', 0), riego['duracion'])}")
+        if datos["alerta_clima"]:
+            linea += f"   {NEGRITA}ALERTA CLIMA{RESET}"
         lineas.append(linea)
     leyenda = "   ".join(f"{COLORES[e]} {LEYENDA[e]} {RESET}" for e in LEYENDA)
     lineas += ["", "  " + leyenda]
@@ -158,6 +184,23 @@ def mostrar_panel(publicar_red=True):
         publicar_estado_red(copia)
 
 
+def guardar_estado_en_bd():
+    """Guarda en la BD la foto del estado de todas las estaciones (la lee API_Central)."""
+    with lock:
+        lista = []
+        for id_ws, d in sorted(estaciones.items()):
+            riego = d["riego"] or {}
+            lista.append({"ws": id_ws, "ubicacion": d["ubicacion"], "estado": d["estado"],
+                          "bloqueada": d["bloqueada"], "alerta_clima": d["alerta_clima"],
+                          "operario": riego.get("fo"), "caudal": riego.get("caudal"),
+                          "volumen": riego.get("volumen"), "segundos": riego.get("segundos"),
+                          "duracion": riego.get("duracion")})
+    try:
+        bd.guardar_estado_actual(lista)
+    except Exception as e:
+        interfaz.log(f"[BD] No se ha podido guardar el estado para la API ({e})")
+
+
 def refrescar_panel():
     """Hilo:
       - cada segundo actualiza la pantalla (caudal, volumen y progreso en tiempo real)
@@ -167,6 +210,7 @@ def refrescar_panel():
     while True:
         time.sleep(1)
         vuelta += 1
+        guardar_estado_en_bd()
         if interfaz.PANTALLA:
             mostrar_panel(publicar_red=False)
         if vuelta % REFRESCO_PANEL == 0:
@@ -200,21 +244,23 @@ def servicio_registro(id_estacion, ubicacion, addr):
             return construir_trama("STATUS", "ERROR",
                                    f"La estacion {id_estacion} ya esta conectada"), False
         bloqueada = estaciones[id_estacion]["bloqueada"]
+        alerta_clima = estaciones[id_estacion]["alerta_clima"]
         # Si tenía un riego a medias (p. ej. se cayó solo el monitor), lo conservamos
         riego = estaciones[id_estacion]["riego"]
         if riego is not None:
             estado = REGANDO
-        elif bloqueada:
+        elif bloqueada or alerta_clima:
             estado = FUERA_SERVICIO
         else:
             estado = DISPONIBLE
         estaciones[id_estacion] = {"ubicacion": ubicacion, "bloqueada": bloqueada,
+                                   "alerta_clima": alerta_clima,
                                    "estado": estado, "addr": addr, "riego": riego}
 
     bd.guardar_estacion(id_estacion, ubicacion)   # por si el monitor trae otra ubicación
     log(f"[REGISTRO] {id_estacion} ({ubicacion}) autenticada desde {addr[0]}:{addr[1]}")
 
-    if bloqueada:
+    if (bloqueada or alerta_clima) and riego is None:
         publicar(TOPIC_ORDENES, id_estacion, {"tipo": "BLOQUEAR", "ws": id_estacion})
 
     return construir_trama("STATUS", "OK", "Estacion registrada correctamente"), True
@@ -222,11 +268,12 @@ def servicio_registro(id_estacion, ubicacion, addr):
 
 def cambiar_estado(id_estacion, nuevo_estado):
     """Cambia el estado de una estación que ya existe.
-    Si se pide DISPONIBLE pero la estación está bloqueada, queda FUERA_SERVICIO."""
+    Si se pide DISPONIBLE pero la estación está parada (a mano o por el clima),
+    queda FUERA_SERVICIO."""
     with lock:
         if id_estacion not in estaciones:
             return False
-        if nuevo_estado == DISPONIBLE and estaciones[id_estacion]["bloqueada"]:
+        if nuevo_estado == DISPONIBLE and parada(estaciones[id_estacion]):
             nuevo_estado = FUERA_SERVICIO
         estaciones[id_estacion]["estado"] = nuevo_estado
     return True
@@ -421,7 +468,7 @@ def terminar_riego(ws, riego_id):
             return                     # es de otro riego: no tocamos el actual
         estaciones[ws]["riego"] = None
         if estaciones[ws]["estado"] == REGANDO:
-            estaciones[ws]["estado"] = (FUERA_SERVICIO if estaciones[ws]["bloqueada"]
+            estaciones[ws]["estado"] = (FUERA_SERVICIO if parada(estaciones[ws])
                                         else DISPONIBLE)
 
 
@@ -438,6 +485,7 @@ def procesar_evento(evento):
         terminar_riego(ws, evento["riego_id"])
         bd.guardar_riego(ws, fo, evento["inicio"], evento["duracion"],
                          evento["volumen"], evento["motivo"])
+        parar_si_alerta_clima(ws)
         notificar(fo, "RESUMEN", ws,
                   f"Riego terminado ({evento['motivo']}): {evento['volumen']:.1f} L "
                   f"en {evento['duracion']} s",
@@ -451,6 +499,61 @@ def procesar_evento(evento):
         notificar(fo, "DENEGADO", ws, f"La estacion ha rechazado el riego: {evento['motivo']}",
                   riego_id=evento["riego_id"])
         mostrar_panel()
+
+# ------------------------------------------------------ KAFKA: CLIMA (WM_W)
+
+def parar_si_alerta_clima(ws):
+    """Después de un riego: si la estación tiene alerta de clima, se le manda parar."""
+    with lock:
+        alerta = ws in estaciones and estaciones[ws]["alerta_clima"]
+    if alerta:
+        publicar(TOPIC_ORDENES, ws, {"tipo": "BLOQUEAR", "ws": ws})
+        log(f"[CLIMA] {ws} ha terminado su riego: queda fuera de servicio por la alerta de clima")
+
+
+def procesar_clima(aviso):
+    """WM_W (a través de API_Central) avisa de una alerta de clima, de su cancelación
+    o de que no puede acceder al clima.
+    aviso = {tipo: ALERTA | CANCELADA | ERROR, ws, ciudad, temperatura, llueve, error}"""
+    ws = aviso["ws"]
+    tipo = aviso["tipo"]
+
+    if tipo == "ERROR":
+        log(f"[CLIMA] {ws}: {aviso.get('error', 'Imposible acceder al clima')}")
+        return
+
+    with lock:
+        if ws not in estaciones:
+            return                              # estación no dada de alta: no hacemos nada
+        datos = estaciones[ws]
+        nueva = tipo == "ALERTA"
+        if datos["alerta_clima"] == nueva:
+            return                              # ya lo sabíamos (aviso repetido)
+        datos["alerta_clima"] = nueva
+        regando = datos["riego"] is not None
+        if nueva and datos["estado"] == DISPONIBLE:
+            datos["estado"] = FUERA_SERVICIO
+        elif not nueva and datos["estado"] == FUERA_SERVICIO and not datos["bloqueada"]:
+            datos["estado"] = DISPONIBLE
+        bloqueada_a_mano = datos["bloqueada"]
+
+    if tipo == "ALERTA":
+        motivo = "lluvia" if aviso.get("llueve") else f"{aviso.get('temperatura')} ºC"
+        if regando:
+            # El riego en curso termina con normalidad; al llegar su FIN_RIEGO se para
+            log(f"[CLIMA] Alerta en {ws} ({aviso.get('ciudad')}: {motivo}). "
+                f"Terminará su riego y quedará fuera de servicio")
+        else:
+            publicar(TOPIC_ORDENES, ws, {"tipo": "BLOQUEAR", "ws": ws})
+            log(f"[CLIMA] Alerta en {ws} ({aviso.get('ciudad')}: {motivo}). Fuera de servicio")
+    else:
+        if bloqueada_a_mano:
+            log(f"[CLIMA] Alerta cancelada en {ws}, pero sigue parada desde el menú de Central")
+        else:
+            publicar(TOPIC_ORDENES, ws, {"tipo": "ACTIVAR", "ws": ws})
+            log(f"[CLIMA] Alerta cancelada en {ws} ({aviso.get('ciudad')}). Vuelve a estar disponible")
+    mostrar_panel()
+
 
 # --------------------------------------------- MENÚ: PARAR / REANUDAR ESTACIONES
 
@@ -501,16 +604,24 @@ def activar_estaciones(texto):
     if ids is None:
         log(f"[MENU] La estacion {texto.strip().upper()} no existe")
         return
+    activadas, con_alerta = [], []
     with lock:
         for id_ws in ids:
             datos = estaciones[id_ws]
             datos["bloqueada"] = False
+            if datos["alerta_clima"]:
+                con_alerta.append(id_ws)       # el clima manda: sigue fuera de servicio
+                continue
+            activadas.append(id_ws)
             if datos["estado"] == FUERA_SERVICIO:
                 datos["estado"] = DISPONIBLE
     for id_ws in ids:
         bd.guardar_bloqueo(id_ws, False)
-    publicar(TOPIC_ORDENES, destino, {"tipo": "ACTIVAR", "ws": destino})
-    log(f"[MENU] Reactivadas: {', '.join(ids) if ids else '(ninguna)'}")
+    for id_ws in activadas:
+        publicar(TOPIC_ORDENES, id_ws, {"tipo": "ACTIVAR", "ws": id_ws})
+    log(f"[MENU] Reactivadas: {', '.join(activadas) if activadas else '(ninguna)'}")
+    if con_alerta:
+        log(f"[MENU] Siguen fuera de servicio por alerta de clima: {', '.join(con_alerta)}")
     mostrar_panel()
 
 
@@ -578,7 +689,7 @@ def dar_de_alta(id_ws, ubicacion):
         if id_ws in estaciones:
             log(f"[MENU] La estacion {id_ws} ya esta dada de alta")
             return
-        estaciones[id_ws] = {"ubicacion": ubicacion, "bloqueada": False,
+        estaciones[id_ws] = {"ubicacion": ubicacion, "bloqueada": False, "alerta_clima": False,
                              "estado": DESCONECTADA, "addr": None, "riego": None}
     bd.guardar_estacion(id_ws, ubicacion)
     log(f"[MENU] {id_ws} ({ubicacion}) dada de alta")
@@ -627,7 +738,7 @@ def conectar_kafka():
             crear_topics(BROKER)
             productor = crear_productor(BROKER)
             # Grupo "central" y 'earliest': si Central se cae, al volver lee lo que se perdió
-            consumidor = crear_consumidor(BROKER, [TOPIC_SOLICITUDES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS], "central", "earliest")
+            consumidor = crear_consumidor(BROKER, [TOPIC_SOLICITUDES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS, TOPIC_CLIMA], "central", "earliest")
             estado_kafka = "conectado"
             log(f"[KAFKA] Conectado al broker {BROKER}")
             return consumidor
@@ -663,6 +774,8 @@ def escuchar_kafka():
                         procesar_telemetria(msg.value)
                     elif msg.topic == TOPIC_EVENTOS_WS:
                         procesar_evento(msg.value)
+                    elif msg.topic == TOPIC_CLIMA:
+                        procesar_clima(msg.value)
                 except (KeyError, ValueError, TypeError) as e:
                     log(f"[KAFKA] Mensaje mal formado en {msg.topic}: {msg.value} ({e})")
         if lotes:
@@ -680,8 +793,10 @@ def start():
 
     # Base de datos: crear tablas si hace falta y cargar las estaciones conocidas
     bd.crear_tablas()
+    alertas = bd.cargar_alertas_clima()      # alertas de clima que seguían activas
     for id_ws, ubicacion, bloqueada in bd.cargar_estaciones():
         estaciones[id_ws] = {"ubicacion": ubicacion, "bloqueada": bloqueada,
+                             "alerta_clima": id_ws in alertas,
                              "estado": DESCONECTADA, "addr": None, "riego": None}
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
