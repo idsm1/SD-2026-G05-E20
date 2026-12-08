@@ -17,6 +17,10 @@ jobs:
             imagen: wm-ws
           - carpeta: WM_FO
             imagen: wm-fo
+          - carpeta: API_Central
+            imagen: api-central
+          - carpeta: WM_W
+            imagen: wm-w
     steps:
       - name: Checkout del código
         uses: actions/checkout@v4
