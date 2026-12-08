@@ -2,9 +2,9 @@
 config.py - Todo lo que comparten los módulos para usar Kafka:
 nombres de los topics, estados de las estaciones y funciones para conectarse.
 
-Hay una copia idéntica en WM_Central/, WM_WS/ y WM_FO/ para que cada carpeta
-se pueda construir con Docker por separado. Si se cambia algo, hay que
-cambiarlo en las tres.
+Hay una copia idéntica en WM_Central/, WM_WS/, WM_FO/ y API_Central/ para que cada
+carpeta se pueda construir con Docker por separado. Si se cambia algo, hay que
+cambiarlo en todas.
 
 Todos los mensajes de Kafka van en JSON (un diccionario de Python).
 """
@@ -23,9 +23,10 @@ TOPIC_TELEMETRIA = "wm.telemetria"        # engine -> Central (caudal y volumen 
 TOPIC_EVENTOS_WS = "wm.eventos_ws"        # engine -> Central (fin de riego, orden rechazada)
 TOPIC_NOTIFICACIONES = "wm.notificaciones"  # Central -> FO (autorizado, progreso, resumen...)
 TOPIC_ESTADO_RED = "wm.estado_red"        # Central -> todos los FO (estado de las estaciones)
+TOPIC_CLIMA = "wm.clima"                  # API_Central -> Central (alertas de clima de WM_W)
 
 TODOS_LOS_TOPICS = [TOPIC_SOLICITUDES, TOPIC_ORDENES, TOPIC_TELEMETRIA,
-                    TOPIC_EVENTOS_WS, TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED]
+                    TOPIC_EVENTOS_WS, TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED, TOPIC_CLIMA]
 
 # --------------------------------------------------------- ESTADOS DE UNA WS
 DISPONIBLE = "DISPONIBLE"
