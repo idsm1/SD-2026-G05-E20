@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+wm_w_config.json
+Dockerfile

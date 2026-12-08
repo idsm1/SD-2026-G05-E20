@@ -18,3 +18,5 @@ Thumbs.db
 
 # Riego en curso que guarda el engine (se borra solo al terminar)
 riego_*.json
+# Configuración de WM_W (lleva la API key de OpenWeather)
+WM_W/wm_w_config.json
