@@ -29,11 +29,15 @@ Respuestas en JSON. Códigos: 200 bien, 400 datos mal enviados, 404 no existe,
 503 algo de lo que depende no está disponible (Kafka, base de datos).
 """
 
+import os
 import sys
 import threading
 from datetime import datetime
 
 from flask import Flask, jsonify, request
+
+# En local, Central y la API tienen que usar la MISMA base de datos: si no se indica otra con WM_BD, usamos la de la carpeta de Central
+os.environ.setdefault("WM_BD", os.path.join("..", "WM_Central", "watermanagement.db"))
 
 import bd
 from config import TOPIC_CLIMA, crear_topics, crear_productor
