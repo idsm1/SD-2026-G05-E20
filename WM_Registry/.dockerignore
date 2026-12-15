@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.db
+*.pem
+registry_api_key.txt
+Dockerfile
+.dockerignore

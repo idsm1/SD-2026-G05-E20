@@ -114,11 +114,21 @@ def central_activa(estaciones):
 def estaciones_con_clima():
     """Estado de cada estación junto con su clima."""
     clima = {c["ws"]: c for c in bd.cargar_clima()}
+    credenciales = bd.cargar_credenciales()
+    con_clave = bd.estaciones_con_clave()
     lista = []
     for e in bd.cargar_estado_actual():
         e["bloqueada"] = bool(e["bloqueada"])
         e["alerta_clima"] = bool(e["alerta_clima"])
+        e["revocada"] = bool(e.get("revocada"))
         e["clima"] = clima.get(e["ws"])
+        e["registro"] = credenciales.get(e["ws"])          # None = no registrada
+        if e["revocada"]:
+            e["clave"] = "REVOCADA"
+        elif e["ws"] in con_clave:
+            e["clave"] = f"activa desde {con_clave[e['ws']]}"
+        else:
+            e["clave"] = None
         lista.append(e)
     return lista
 
@@ -137,6 +147,7 @@ def ver_estado():
         "operarios": bd.cargar_operarios_detalle(),
         "clima": bd.cargar_clima(),
         "mensajes": bd.cargar_mensajes(30),
+        "auditoria": bd.cargar_auditoria(40),
         "hora": datetime.now().strftime("%H:%M:%S"),
     })
 
@@ -188,6 +199,11 @@ def ver_mensajes():
     limite = request.args.get("limite", default=50, type=int)
     return jsonify(bd.cargar_mensajes(limite))
 
+@app.get("/api/auditoria")
+def ver_auditoria():
+    limite = request.args.get("limite", default=100, type=int)
+    return jsonify(bd.cargar_auditoria(limite))
+
 
 # ------------------------------------------------- ACCIONES (BOTONES DEL FRONT)
 
@@ -219,7 +235,7 @@ def ordenar(accion, ws, **extra):
     ws = ws.upper()
     ip = request.remote_addr
     if not admin_correcto():
-        log(f"[FRONT] {ip}: {accion} {ws} con una clave de administrador incorrecta")
+        bd.guardar_auditoria("Front", ip, "ACCION_NO_AUTORIZADA", f"{accion} {ws} con una clave de administrador incorrecta")
         return jsonify({"error": "Clave de administrador incorrecta"}), 401
     estaciones = bd.cargar_estado_actual()
     if ws != "TODAS" and ws not in {e["ws"] for e in estaciones}:
@@ -237,6 +253,7 @@ def ordenar(accion, ws, **extra):
 @app.get("/api/admin")
 def comprobar_admin():
     if not admin_correcto():
+        bd.guardar_auditoria("Front", request.remote_addr, "ACCESO_ADMIN_FALLIDO", "Clave de administrador incorrecta")
         return jsonify({"error": "Clave de administrador incorrecta"}), 401
     return jsonify({"ok": True})
 
@@ -270,6 +287,12 @@ def accion_cortar(ws):
     return ordenar("cortar", ws)
 
 
+@app.delete("/api/estaciones/<ws>/claves")
+def accion_revocar(ws):
+    if ws.upper() == "TODAS":
+        return jsonify({"error": "Las claves se revocan de una estacion concreta"}), 400
+    return ordenar("revocar", ws)
+
 # ------------------------------------------------------- ENDPOINTS DE WM_W
 
 @app.put("/api/clima/<ws>")
@@ -292,7 +315,7 @@ def actualizar_clima(ws):
     if alerta != alerta_antes:
         tipo = "ALERTA" if alerta else "CANCELADA"
         mensaje = {"tipo": tipo, "ws": ws, "ciudad": datos["ciudad"],
-                   "temperatura": datos.get("temperatura"), "llueve": bool(datos.get("llueve"))}
+                   "temperatura": datos.get("temperatura"), "llueve": bool(datos.get("llueve")), "ip": request.remote_addr}
         if publicar_clima(mensaje):
             texto = (f"Alerta de clima en {ws} ({datos['ciudad']})" if alerta
                      else f"Alerta de clima cancelada en {ws} ({datos['ciudad']})")

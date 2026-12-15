@@ -22,6 +22,7 @@ import sys
 import threading
 import time
 import uuid
+import socket
 
 from config import (TOPIC_SOLICITUDES, TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED, DISPONIBLE,
                     crear_topics, crear_productor, crear_consumidor, ESPERA)
@@ -154,6 +155,18 @@ def conectar_kafka():
 
 # ------------------------------------------------------------ SOLICITUDES
 
+def mi_ip():
+    """IP de este equipo hacia el broker: Central la guarda en su auditoría
+    (por Kafka no la puede ver)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect((BROKER.rsplit(":", 1)[0], 9))      # no se envía nada, solo elige la ruta
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return None
+
 def solicitar_riego(ws, duracion):
     """Envía una solicitud a Central y espera la respuesta.
     Devuelve el diccionario de espera (para saber si se autorizó) o None si Central no contesta."""
@@ -165,7 +178,7 @@ def solicitar_riego(ws, duracion):
     try:
         productor.send(TOPIC_SOLICITUDES, key=ID_FO,
                        value={"id": id_solicitud, "fo": ID_FO, "ws": ws, "duracion": duracion,
-                              "origen": "FO", "hora": time.time()})
+                              "origen": "FO", "hora": time.time(), "ip": mi_ip()})
         productor.flush()
     except Exception as e:
         print(f"*** Imposible conectar con WM_Central (error de Kafka: {e}) ***")

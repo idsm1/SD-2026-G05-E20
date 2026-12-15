@@ -2,6 +2,7 @@ services:
   kafka:
     image: apache/kafka:3.9.0
     container_name: kafka
+    restart: unless-stopped
     ports:
       - "9092:9092"
     environment:
@@ -19,6 +20,47 @@ services:
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_HEAP_OPTS: "-Xmx256M -Xms256M"
       
+  central:
+    build: ./WM_Central
+    container_name: central
+    restart: unless-stopped
+    command: ["5050", "${KAFKA_IP:-localhost}:9092"]
+    ports:
+      - "5050:5050"
+    environment:
+      WM_ESPERA: ${WM_ESPERA:-30}
+    volumes:
+      - wm-datos:/data
+    stdin_open: true          # para poder usar su menú con docker attach
+    tty: true
+    depends_on:
+      - kafka
+  
+  api_central:
+    build: ./API_Central
+    container_name: api_central
+    restart: unless-stopped
+    command: ["8000", "${KAFKA_IP:-localhost}:9092"]
+    environment:
+      WM_ADMIN_KEY: ${WM_ADMIN_KEY:-}           # vacía = se genera y se guarda en el volumen
+    ports:
+      - "8000:8000"
+    volumes:
+      - wm-datos:/data
+  
+  registry:
+    build: ./WM_Registry
+    container_name: registry
+    restart: unless-stopped
+    command: ["8443"]
+    ports:
+      - "8443:8443"
+    environment:
+      WM_REGISTRY_KEY: ${WM_REGISTRY_KEY:-}     # vacía = se genera y se guarda en el volumen
+      WM_TOKEN_HORAS: ${WM_TOKEN_HORAS:-24}
+    volumes:
+      - wm-datos:/data
+
   # Front: panel web en http://<ip>:8080. El navegador llama a API_Central en <ip>:8000
   front:
     build: ./Front
@@ -28,3 +70,7 @@ services:
       API_CENTRAL: http://${KAFKA_IP:-localhost}:8000
     ports:
       - "8080:8080"
+      
+  volumes:
+    wm-datos:
+      name: wm-datos

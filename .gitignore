@@ -22,3 +22,10 @@ riego_*.json
 WM_W/wm_w_config.json
 # Clave de administrador de los botones del Front (la genera API_Central)
 admin_key.txt
+
+# Secretos que se generan al ejecutar (NO se suben)
+registry.json
+credenciales_*.json
+*_cert.pem
+*_clave.pem
+registry_api_key.txt

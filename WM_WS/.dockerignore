@@ -5,3 +5,5 @@ __pycache__/
 Dockerfile
 .dockerignore
 riego_*.json
+credenciales_*.json
+*.pem
