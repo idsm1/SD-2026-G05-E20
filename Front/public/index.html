@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WaterManagement · Panel de control</title>
+<script src="/config.js"></script>
+<style>
+  :root {
+    --fondo: #f4f6f8; --tarjeta: #ffffff; --texto: #1d2733; --suave: #5f6b7a; --borde: #e2e7ee;
+    --verde: #1f9d55; --verde-f: #e3f5ea; --azul: #1f6fd1; --azul-f: #e4eefb;
+    --rojo: #d64545; --rojo-f: #fbe7e7; --naranja: #d9821e; --naranja-f: #fcf0e0;
+    --gris: #7b8794; --gris-f: #eef1f4;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--fondo); color: var(--texto); }
+  header { background: #12324f; color: #fff; padding: 14px 24px; display: flex;
+           align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .hora { margin-left: auto; opacity: .8; font-variant-numeric: tabular-nums; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+          font-size: 12px; font-weight: 600; background: rgba(255,255,255,.12); }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .pill.ok { color: #7ee2a8; } .pill.mal { color: #ff9b9b; }
+  main { padding: 20px 24px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px;
+         max-width: 1400px; margin: 0 auto; }
+  main > *, .fila > * { min-width: 0; }     /* las tablas anchas se desplazan dentro de su tarjeta */
+  .tarjeta { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .aviso { background: var(--rojo-f); color: #8a1f1f; border: 1px solid #f1c2c2; border-radius: 10px;
+           padding: 10px 14px; font-weight: 600; display: none; }
+  .aviso.visible { display: block; }
+  .tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 12px; padding: 16px 18px; }
+  .tarjeta h2 { font-size: 14px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--suave); }
+  .fila { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; color: var(--suave); font-weight: 600; padding: 6px 8px;
+       border-bottom: 1px solid var(--borde); white-space: nowrap; }
+  td { padding: 8px; border-bottom: 1px solid var(--borde); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { white-space: nowrap; }
+  .estado { display: inline-block; padding: 2px 10px; border-radius: 6px; font-weight: 650; font-size: 12px; white-space: nowrap; }
+  .DISPONIBLE { background: var(--verde-f); color: var(--verde); }
+  .REGANDO { background: var(--azul-f); color: var(--azul); }
+  .FUGA { background: var(--rojo-f); color: var(--rojo); }
+  .FUERA_SERVICIO { background: var(--naranja-f); color: var(--naranja); }
+  .DESCONECTADA { background: var(--gris-f); color: var(--gris); }
+  .etiqueta { display: inline-block; margin: 2px 4px 0 0; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 650; }
+  .e-rojo { background: var(--rojo-f); color: var(--rojo); }
+  .e-naranja { background: var(--naranja-f); color: var(--naranja); }
+  .e-verde { background: var(--verde-f); color: var(--verde); }
+  .e-gris { background: var(--gris-f); color: var(--gris); }
+  .suave { color: var(--suave); font-size: 12px; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .barra { height: 6px; background: var(--gris-f); border-radius: 3px; overflow: hidden; margin-top: 4px; min-width: 90px; }
+  .barra > div { height: 100%; background: var(--azul); transition: width .8s; }
+  .lista { max-height: 340px; overflow: auto; }
+  .lista div { padding: 5px 0; border-bottom: 1px dashed var(--borde); }
+  code { font-size: 12px; background: var(--gris-f); padding: 1px 5px; border-radius: 4px; }
+  .vacio { color: var(--suave); font-style: italic; }
+  /* Botones (pensados también para pantallas táctiles: mínimo 40 px de alto) */
+  .btn { font: inherit; font-weight: 600; font-size: 13px; min-height: 40px; padding: 0 14px;
+         border-radius: 8px; border: 1px solid var(--borde); background: #fff; color: var(--texto);
+         cursor: pointer; touch-action: manipulation; white-space: nowrap; }
+  .btn:hover:not(:disabled) { background: var(--gris-f); }
+  .btn:active:not(:disabled) { transform: scale(.97); }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .btn.azul { background: var(--azul); border-color: var(--azul); color: #fff; }
+  .btn.azul:hover:not(:disabled) { background: #185db0; }
+  .btn.rojo { color: var(--rojo); border-color: #f1c2c2; }
+  .btn.rojo:hover:not(:disabled) { background: var(--rojo-f); }
+  .acciones { display: flex; flex-wrap: wrap; gap: 6px; min-width: 230px; }
+  .acciones .btn { min-height: 38px; padding: 0 10px; font-size: 12.5px; }
+  .barra-acciones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+  .barra-acciones .sep { flex: 1; }
+  .cabecera-tarjeta { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .cabecera-tarjeta h2 { margin-right: auto; }
+  .admin { font-size: 12px; color: var(--suave); }
+  .admin b { color: var(--verde); }
+  .tabla-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  /* Si API_Central no da datos de seguridad (Release 1), se ocultan sus columnas y la auditoría */
+  body.sin-seguridad .seg { display: none !important; }
+  /* Ventana (duración del riego, clave, confirmar) */
+  dialog { border: 0; border-radius: 14px; padding: 22px; width: min(420px, 92vw);
+           box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(18, 50, 79, .45); }
+  dialog h3 { margin: 0 0 6px; font-size: 17px; }
+  dialog p { margin: 0 0 14px; color: var(--suave); }
+  dialog input { font: inherit; font-size: 18px; width: 100%; min-height: 46px; padding: 0 12px;
+                 border: 1px solid var(--borde); border-radius: 8px; margin-bottom: 12px; }
+  .rapidas { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+  .rapidas .btn { min-height: 46px; }
+  .botones-dialogo { display: flex; gap: 8px; justify-content: flex-end; }
+  .botones-dialogo .btn { min-height: 44px; min-width: 100px; }
+  /* Aviso flotante con el resultado de cada acción */
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+           background: #12324f; color: #fff; padding: 12px 18px; border-radius: 10px; font-weight: 600;
+           opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; max-width: 92vw; }
+  #toast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.error { background: var(--rojo); }
+  @media (max-width: 700px) {
+    header, main { padding-left: 12px; padding-right: 12px; }
+    .barra-acciones .btn { flex: 1 1 30%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>WaterManagement · Panel de control</h1>
+  <span id="p-api" class="pill">API_Central</span>
+  <span id="p-central" class="pill">WM_Central</span>
+  <span class="hora" id="hora">--:--:--</span>
+</header>
+<main>
+  <div id="aviso" class="aviso"></div>
+  <section class="tarjeta">
+    <div class="cabecera-tarjeta">
+      <h2>Estaciones de riego</h2>
+      <span class="admin" id="admin-estado"></span>
+      <button class="btn" id="btn-sesion" type="button"></button>
+    </div>
+    <div class="barra-acciones">
+      <span class="suave">Todas las estaciones:</span>
+      <button class="btn azul" type="button" data-accion="riego" data-ws="todas">Regar todas</button>
+      <button class="btn" type="button" data-accion="parar" data-ws="todas">Parar todas</button>
+      <button class="btn" type="button" data-accion="reanudar" data-ws="todas">Reanudar todas</button>
+    </div>
+    <div class="tabla-scroll">
+    <table>
+      <thead><tr><th>ID</th><th>Ubicación</th><th>Estado</th><th class="seg">Registro (token)</th>
+        <th class="seg">Clave de cifrado</th><th>Clima</th><th>Riego en curso</th><th>Acciones</th></tr></thead>
+      <tbody id="estaciones"><tr><td colspan="8" class="vacio">Cargando…</td></tr></tbody>
+    </table>
+    </div>
+  </section>
+  <div class="fila">
+    <section class="tarjeta">
+      <h2>Clima y alertas (WM_W)</h2>
+      <table><thead><tr><th>WS</th><th>Ciudad</th><th>Temperatura</th><th>Tiempo</th><th>Alerta</th></tr></thead>
+        <tbody id="clima"></tbody></table>
+    </section>
+    <section class="tarjeta">
+      <h2>Operarios</h2>
+      <table><thead><tr><th>ID</th><th>Nombre</th><th>Riegos hechos</th></tr></thead>
+        <tbody id="operarios"></tbody></table>
+    </section>
+  </div>
+  <div class="fila">
+    <section class="tarjeta">
+      <h2>Mensajes y errores</h2>
+      <div class="lista" id="mensajes"></div>
+    </section>
+    <section class="tarjeta seg">
+      <h2>Auditoría</h2>
+      <div class="lista">
+        <table><thead><tr><th>Fecha</th><th>Quién</th><th>IP</th><th>Acción</th><th>Descripción</th></tr></thead>
+          <tbody id="auditoria"></tbody></table>
+      </div>
+    </section>
+  </div>
+</main>
+<dialog id="dialogo">
+  <form method="dialog" id="form-dialogo">
+    <h3 id="d-titulo"></h3>
+    <p id="d-texto"></p>
+    <div class="rapidas" id="d-rapidas">
+      <button class="btn" type="button" data-seg="5">5 s</button>
+      <button class="btn" type="button" data-seg="10">10 s</button>
+      <button class="btn" type="button" data-seg="30">30 s</button>
+      <button class="btn" type="button" data-seg="60">60 s</button>
+    </div>
+    <input id="d-input" autocomplete="off">
+    <div class="botones-dialogo">
+      <button class="btn" value="cancelar" type="submit">Cancelar</button>
+      <button class="btn azul" value="ok" id="d-ok" type="submit">Aceptar</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast"></div>
+<script>
+  const API = window.API_CENTRAL || "http://localhost:8000";
+  const NOMBRE = { DISPONIBLE: "Disponible", REGANDO: "Regando", FUGA: "Fuga",
+                   FUERA_SERVICIO: "Out of Service", DESCONECTADA: "Desconectada" };
+  const ACCIONES_MALAS = /FALLIDA|ERROR|FUGA|REVOCACION|DENEGAD|RECHAZADA|BLOQUEO|ALERTA_CLIMA$|DESCONEXION/;
+
+  
+  const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const etiqueta = (texto, color) => `<span class="etiqueta e-${color}">${esc(texto)}</span>`;
+  const $ = (id) => document.getElementById(id);
+
+
+  function pill(id, ok, texto) {
+    const el = $(id);
+    el.className = "pill " + (ok ? "ok" : "mal");
+    el.textContent = texto;
+  }
+
+
+  function celdaRegistro(e) {
+    if (!e.registro) return etiqueta("No registrada", "gris");
+    if (e.registro.caducado) return etiqueta("Token caducado", "rojo") +
+      `<div class="suave">caducó ${esc(e.registro.caduca)}</div>`;
+    return etiqueta("Registrada", "verde") +
+      `<div class="suave">token <code>${esc(e.registro.huella)}…</code> hasta ${esc(e.registro.caduca)}</div>`;
+  }
+
+
+  function celdaClave(e) {
+    let html = "";
+    if (e.clave === "REVOCADA") html += etiqueta("REVOCADA", "rojo");
+    else if (e.clave) html += etiqueta("Activa", "verde") + `<div class="suave">${esc(e.clave.replace("activa ", ""))}</div>`;
+    else html += etiqueta("Sin clave", "gris");
+    if (e.error_cifrado) html += `<div>${etiqueta("Mensajes no comprensibles", "rojo")}</div>
+                                  <div class="suave">${esc(e.error_cifrado)}</div>`;
+    return html;
+  }
+
+
+  function celdaClima(c) {
+    if (!c) return '<span class="suave">sin datos</span>';
+    if (c.error) return etiqueta("Sin clima", "rojo") + `<div class="suave">${esc(c.error)}</div>`;
+    const t = c.temperatura == null ? "" : `${Number(c.temperatura).toFixed(1)} ºC`;
+    return `${esc(c.ciudad)} · <span class="num">${t}</span>` +
+           (c.alerta ? `<div>${etiqueta("ALERTA", "rojo")}</div>` : "");
+  }
+
+
+  function celdaRiego(e) {
+    if (e.estado !== "REGANDO" || !e.operario) return '<span class="suave">—</span>';
+    const pct = e.duracion ? Math.min(100, 100 * (e.segundos || 0) / e.duracion) : 0;
+    return `<div class="num">${esc(e.operario)} · ${Number(e.caudal || 0).toFixed(1)} L/min · ${Number(e.volumen || 0).toFixed(1)} L</div>
+            <div class="barra"><div style="width:${pct}%"></div></div>
+            <div class="suave">${e.segundos || 0}/${e.duracion} s</div>`;
+  }
+
+
+  // ------------------------------------------------------------ ACCIONES
+  // Cada botón llama a API_Central, que le pasa la orden a WM_Central.
+  // Hace falta la clave de administrador (se guarda solo mientras la pestaña esté abierta).
+  const TEXTO = { riego: "Regar", parar: "Parar", reanudar: "Reanudar",
+                  cortar: "Cortar riego", revocar: "Revocar claves" };
+  let ultimoEstado = [];
+
+
+  function celdaAcciones(e) {
+    const regando = e.estado === "REGANDO";
+    const b = (accion, activo, clase = "") =>
+      `<button class="btn ${clase}" type="button" data-accion="${accion}" data-ws="${esc(e.ws)}"
+               ${activo ? "" : "disabled"}>${TEXTO[accion]}</button>`;
+    return `<div class="acciones">
+      ${b("riego", e.estado === "DISPONIBLE" && !e.error_cifrado, "azul")}
+      ${b("cortar", regando)}
+      ${b("parar", !e.bloqueada && e.estado !== "DESCONECTADA")}
+      ${b("reanudar", e.bloqueada)}
+      ${b("revocar", !!e.clave && e.clave !== "REVOCADA", "rojo seg")}
+    </div>`;
+  }
+
+
+  const dialogo = $("dialogo");
+  function preguntar({ titulo, texto, valor = null, tipo = "text", rapidas = false, boton = "Aceptar" }) {
+    // Abre la ventana y devuelve lo escrito (o true si no hay campo), o null si se cancela
+    $("d-titulo").textContent = titulo;
+    $("d-texto").textContent = texto;
+    $("d-rapidas").style.display = rapidas ? "grid" : "none";
+    $("d-ok").textContent = boton;
+    const input = $("d-input");
+    input.style.display = valor === null ? "none" : "block";
+    input.type = tipo;
+    input.value = valor ?? "";
+    return new Promise((resolver) => {
+      dialogo.onclose = () => resolver(dialogo.returnValue === "ok"
+        ? (valor === null ? true : input.value.trim()) : null);
+      dialogo.returnValue = "";
+      dialogo.showModal();
+      if (valor !== null) input.focus();
+    });
+  }
+  // Enter en el campo = Aceptar (si no, el formulario usaría el primer botón, Cancelar)
+  $("d-input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") { ev.preventDefault(); dialogo.close("ok"); }
+  });
+  $("d-rapidas").addEventListener("click", (ev) => {
+    const seg = ev.target.dataset.seg;
+    if (seg) { $("d-input").value = seg; dialogo.close("ok"); }
+  });
+
+  
+  let avisoTimer;
+  function aviso(texto, error = false) {
+    const t = $("toast");
+    t.textContent = texto;
+    t.className = (error ? "error " : "") + "visible";
+    clearTimeout(avisoTimer);
+    avisoTimer = setTimeout(() => { t.className = error ? "error" : ""; }, 3500);
+  }
+
+
+  const claveAdmin = () => sessionStorage.getItem("wm_admin") || "";
+  function pintarSesion() {
+    const dentro = !!claveAdmin();
+    $("admin-estado").innerHTML = dentro ? "Administrador: <b>sesión iniciada</b>" : "Acciones bloqueadas";
+    $("btn-sesion").textContent = dentro ? "Cerrar sesión" : "Iniciar sesión de administrador";
+  }
+
+
+  async function iniciarSesion() {
+    const clave = await preguntar({ titulo: "Clave de administrador",
+      texto: "Necesaria para enviar órdenes a WM_Central. Se muestra al arrancar API_Central.",
+      valor: "", tipo: "password", boton: "Entrar" });
+    if (!clave) return false;
+    try {
+      const r = await fetch(API + "/api/admin", { headers: { "X-Admin-Key": clave } });
+      if (!r.ok) { aviso("Clave de administrador incorrecta", true); return false; }
+    } catch (e) {
+      aviso("Imposible conectar con API_Central", true); return false;
+    }
+    sessionStorage.setItem("wm_admin", clave);
+    pintarSesion();
+    aviso("Sesión de administrador iniciada");
+    return true;
+  }
+  $("btn-sesion").addEventListener("click", () => {
+    if (claveAdmin()) { sessionStorage.removeItem("wm_admin"); pintarSesion(); aviso("Sesión cerrada"); }
+    else iniciarSesion();
+  });
+
+
+  async function ejecutar(accion, ws) {
+    if (!claveAdmin() && !(await iniciarSesion())) return;
+    const quien = ws === "todas" ? "todas las estaciones" : ws;
+    let cuerpo;
+    if (accion === "riego") {
+      const seg = await preguntar({ titulo: `Regar ${quien}`, texto: "Duración del riego en segundos",
+                                    valor: "10", tipo: "number", rapidas: true, boton: "Regar" });
+      if (seg === null) return;
+      if (!(Number(seg) > 0)) { aviso("La duración tiene que ser mayor que 0", true); return; }
+      cuerpo = { duracion: Number(seg) };
+    } else if (accion === "revocar" || ws === "todas") {
+      const textos = { revocar: `${ws} quedará fuera de servicio hasta que su monitor se vuelva a autenticar.`,
+                       parar: "Todas las estaciones pasarán a Out of Service.",
+                       reanudar: "Todas las estaciones paradas volverán a estar disponibles." };
+      const ok = await preguntar({ titulo: `${TEXTO[accion]}: ${quien}`, texto: textos[accion],
+                                   boton: TEXTO[accion] });
+      if (!ok) return;
+    }
+    const metodo = { riego: "POST", revocar: "DELETE" }[accion] || "PUT";
+    const ruta = accion === "revocar" ? "claves" : accion;
+    try {
+      const r = await fetch(`${API}/api/estaciones/${encodeURIComponent(ws)}/${ruta}`, {
+        method: metodo, headers: { "Content-Type": "application/json", "X-Admin-Key": claveAdmin() },
+        body: cuerpo ? JSON.stringify(cuerpo) : undefined });
+      const datos = await r.json().catch(() => ({}));
+      if (r.status === 401) {
+        sessionStorage.removeItem("wm_admin"); pintarSesion();
+        aviso("La clave de administrador ya no es válida: vuelve a iniciar sesión", true);
+      } else if (!r.ok) {
+        aviso(datos.error || `Error ${r.status}`, true);
+      } else {
+        aviso(datos.mensaje || "Orden enviada a WM_Central");
+        setTimeout(actualizar, 600);
+      }
+    } catch (e) {
+      aviso("Imposible conectar con API_Central: orden no enviada", true);
+    }
+  }
+
+
+  // Un solo "escuchador" para todos los botones (las filas se vuelven a pintar cada 2 s)
+  document.addEventListener("click", (ev) => {
+    const boton = ev.target.closest("button[data-accion]");
+    if (boton && !boton.disabled) ejecutar(boton.dataset.accion, boton.dataset.ws);
+  });
+
+
+  function pintar(d) {
+    $("hora").textContent = d.hora;
+    document.body.classList.toggle("sin-seguridad", !("auditoria" in d));
+    pill("p-api", true, "API_Central conectada");
+    pill("p-central", d.central_activa, d.central_activa ? "WM_Central activa" : "WM_Central no responde");
+    const avisos = [];
+    if (d.aviso) avisos.push(d.aviso);
+    d.estaciones.forEach((e) => { if (e.error_cifrado) avisos.push(e.error_cifrado); });
+    $("aviso").innerHTML = avisos.map(esc).join("<br>");
+    $("aviso").className = "aviso" + (avisos.length ? " visible" : "");
+    $("estaciones").innerHTML = d.estaciones.length ? d.estaciones.map((e) => {
+      let extra = "";
+      if (e.alerta_clima) extra += etiqueta("Alerta de clima", "naranja");
+      if (e.bloqueada) extra += etiqueta("Parada desde Central", "naranja");
+      if (e.revocada) extra += etiqueta("Claves revocadas", "rojo");
+      return `<tr><td><b>${esc(e.ws)}</b></td><td>${esc(e.ubicacion)}</td>
+        <td><span class="estado ${esc(e.estado)}">${esc(NOMBRE[e.estado] || e.estado)}</span><div>${extra}</div></td>
+        <td class="seg">${celdaRegistro(e)}</td><td class="seg">${celdaClave(e)}</td>
+        <td>${celdaClima(e.clima)}</td><td>${celdaRiego(e)}</td><td>${celdaAcciones(e)}</td></tr>`;
+    }).join("") : '<tr><td colspan="8" class="vacio">No hay estaciones</td></tr>';
+    $("clima").innerHTML = d.clima.length ? d.clima.map((c) => `<tr><td>${esc(c.ws)}</td><td>${esc(c.ciudad)}</td>
+        <td class="num">${c.temperatura == null ? "—" : Number(c.temperatura).toFixed(1) + " ºC"}</td>
+        <td>${c.error ? etiqueta(c.error, "rojo") : esc(c.descripcion)}</td>
+        <td>${c.alerta ? etiqueta("ALERTA", "rojo") : etiqueta("Normal", "verde")}</td></tr>`).join("")
+      : '<tr><td colspan="5" class="vacio">WM_W todavía no ha enviado datos</td></tr>';
+    $("operarios").innerHTML = d.operarios.map((o) =>
+      `<tr><td><b>${esc(o.id)}</b></td><td>${esc(o.nombre)}</td><td class="num">${o.riegos}</td></tr>`).join("");
+    $("mensajes").innerHTML = d.mensajes.length ? d.mensajes.map((m) =>
+      `<div><span class="suave num">${esc(m.hora.slice(11))}</span> <b>${esc(m.origen)}</b> ${esc(m.texto)}</div>`).join("")
+      : '<div class="vacio">Sin mensajes</div>';
+    $("auditoria").innerHTML = (d.auditoria || []).map((a) => `<tr>
+        <td class="num suave">${esc(a.fecha.slice(11))}</td><td>${esc(a.quien)}</td>
+        <td class="num">${esc(a.ip || "—")}</td>
+        <td>${etiqueta(a.accion, ACCIONES_MALAS.test(a.accion) ? "rojo" : "gris")}</td>
+        <td>${esc(a.descripcion)}</td></tr>`).join("");
+  }
+
+
+  async function actualizar() {
+    const control = new AbortController();
+    const espera = setTimeout(() => control.abort(), 4000);
+    try {
+      const r = await fetch(API + "/api/estado", { signal: control.signal, cache: "no-store" });
+      const datos = await r.json();
+      if (!r.ok) throw new Error(datos.error || ("HTTP " + r.status));
+      pintar(datos);
+    } catch (e) {
+      // API_Central caída: se mantiene lo último que se vio y se avisa
+      pill("p-api", false, "API_Central no disponible");
+      pill("p-central", false, "WM_Central: sin datos");
+      $("aviso").textContent = `Imposible conectar con API_Central (${API}). ` +
+        "Los datos pueden estar desactualizados. Reintentando…";
+      $("aviso").className = "aviso visible";
+    } finally {
+      clearTimeout(espera);
+    }
+  }
+
+  pintarSesion();
+  actualizar();
+  setInterval(actualizar, 2000);
+</script>
+</body>
+</html>

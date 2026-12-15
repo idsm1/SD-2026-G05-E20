@@ -20,3 +20,5 @@ Thumbs.db
 riego_*.json
 # Configuración de WM_W (lleva la API key de OpenWeather)
 WM_W/wm_w_config.json
+# Clave de administrador de los botones del Front (la genera API_Central)
+admin_key.txt

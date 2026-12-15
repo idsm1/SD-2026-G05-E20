@@ -44,7 +44,7 @@ import bd
 import interfaz
 from interfaz import NEGRITA
 from config import (TOPIC_SOLICITUDES, TOPIC_ORDENES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS,
-                    TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED, TOPIC_CLIMA,
+                    TOPIC_NOTIFICACIONES, TOPIC_ESTADO_RED, TOPIC_CLIMA, TOPIC_COMANDOS,
                     DISPONIBLE, REGANDO, FUGA, FUERA_SERVICIO, DESCONECTADA,
                     crear_topics, crear_productor, crear_consumidor, ESPERA)
 from protocolo import enviar, recibir, construir_trama, separar_trama
@@ -728,6 +728,28 @@ def menu_central():
             log("[MENU] Sin entrada por teclado: el menú de Central queda desactivado")
             return
 
+# ------------------------------------------------- ÓRDENES DESDE EL FRONT
+def procesar_comando(comando):
+    """Un botón del Front (a través de API_Central): se hace lo mismo que con el menú.
+    comando = {accion: riego | parar | reanudar | cortar, ws, duracion?, ip, hora}
+    Una orden vieja (p. ej. enviada justo antes de que Central se cayera) no se ejecuta."""
+    accion, ws, ip = comando["accion"], comando["ws"], comando.get("ip")
+    if time.time() - comando.get("hora", 0) > ESPERA:
+        log(f"[FRONT] Orden caducada, no se ejecuta: {accion} {ws}")
+        return
+    log(f"[FRONT] Orden desde el Front ({ip}): {accion} {ws}")
+    if accion == "riego":
+        iniciar_riego_central(ws, str(comando["duracion"]))
+    elif accion == "parar":
+        bloquear_estaciones(ws)
+    elif accion == "reanudar":
+        activar_estaciones(ws)
+    elif accion == "cortar":
+        cortar_riego(ws)
+    else:
+        log(f"[FRONT] Accion desconocida: {accion}")
+
+
 # ------------------------------------------------------ KAFKA: HILO LECTOR
 
 def conectar_kafka():
@@ -738,7 +760,7 @@ def conectar_kafka():
             crear_topics(BROKER)
             productor = crear_productor(BROKER)
             # Grupo "central" y 'earliest': si Central se cae, al volver lee lo que se perdió
-            consumidor = crear_consumidor(BROKER, [TOPIC_SOLICITUDES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS, TOPIC_CLIMA], "central", "earliest")
+            consumidor = crear_consumidor(BROKER, [TOPIC_SOLICITUDES, TOPIC_TELEMETRIA, TOPIC_EVENTOS_WS, TOPIC_CLIMA, TOPIC_COMANDOS], "central", "earliest")
             estado_kafka = "conectado"
             log(f"[KAFKA] Conectado al broker {BROKER}")
             return consumidor
@@ -776,6 +798,8 @@ def escuchar_kafka():
                         procesar_evento(msg.value)
                     elif msg.topic == TOPIC_CLIMA:
                         procesar_clima(msg.value)
+                    elif msg.topic == TOPIC_COMANDOS:
+                        procesar_comando(msg.value)
                 except (KeyError, ValueError, TypeError) as e:
                     log(f"[KAFKA] Mensaje mal formado en {msg.topic}: {msg.value} ({e})")
         if lotes:

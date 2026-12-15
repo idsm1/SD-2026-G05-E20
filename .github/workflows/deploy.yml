@@ -21,6 +21,8 @@ jobs:
             imagen: api-central
           - carpeta: WM_W
             imagen: wm-w
+          - carpeta: Front
+            imagen: wm-front  
     steps:
       - name: Checkout del código
         uses: actions/checkout@v4

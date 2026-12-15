@@ -18,3 +18,13 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_HEAP_OPTS: "-Xmx256M -Xms256M"
+      
+  # Front: panel web en http://<ip>:8080. El navegador llama a API_Central en <ip>:8000
+  front:
+    build: ./Front
+    container_name: front
+    restart: unless-stopped
+    environment:
+      API_CENTRAL: http://${KAFKA_IP:-localhost}:8000
+    ports:
+      - "8080:8080"

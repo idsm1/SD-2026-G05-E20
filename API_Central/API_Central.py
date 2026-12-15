@@ -29,9 +29,12 @@ Respuestas en JSON. Códigos: 200 bien, 400 datos mal enviados, 404 no existe,
 503 algo de lo que depende no está disponible (Kafka, base de datos).
 """
 
+import hmac
 import os
+import secrets
 import sys
 import threading
+import time
 from datetime import datetime
 
 from flask import Flask, jsonify, request
@@ -40,11 +43,14 @@ from flask import Flask, jsonify, request
 os.environ.setdefault("WM_BD", os.path.join("..", "WM_Central", "watermanagement.db"))
 
 import bd
-from config import TOPIC_CLIMA, crear_topics, crear_productor
+from config import TOPIC_CLIMA, TOPIC_COMANDOS, crear_topics, crear_productor
 
 PUERTO = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
 BROKER = sys.argv[2] if len(sys.argv) > 2 else "localhost:9092"
 CENTRAL_CALLADA = 5         # s sin que Central actualice su estado -> la damos por caída
+
+CARPETA_DATOS = os.path.dirname(os.path.abspath(bd.RUTA_BD))
+ADMIN_KEY = ""              # clave de administrador para las acciones (se carga al arrancar)
 
 app = Flask(__name__)
 productor = None
@@ -57,7 +63,7 @@ def log(texto):
 
 # ------------------------------------------------------------------- KAFKA
 
-def publicar_clima(mensaje):
+def publicar_clima(mensaje , topic=TOPIC_CLIMA):
     """Envía un aviso de clima a Central por Kafka. Devuelve True si Kafka lo ha guardado.
     Si Kafka no está, lo intenta conectar otra vez (así se recupera solo)."""
     global productor
@@ -67,7 +73,7 @@ def publicar_clima(mensaje):
                 crear_topics(BROKER)
                 productor = crear_productor(BROKER)
                 log(f"[KAFKA] Conectado al broker {BROKER}")
-            productor.send(TOPIC_CLIMA, key=mensaje["ws"], value=mensaje)
+            productor.send(topic, key=mensaje["ws"], value=mensaje)
             productor.flush(timeout=5)
             return True
         except Exception as e:
@@ -83,8 +89,8 @@ def permitir_cors(respuesta):
     """El Front se sirve desde otra dirección: el navegador solo le deja leer la API
     si la API dice que se permite (CORS)."""
     respuesta.headers["Access-Control-Allow-Origin"] = "*"
-    respuesta.headers["Access-Control-Allow-Methods"] = "GET, PUT, DELETE, OPTIONS"
-    respuesta.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    respuesta.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    respuesta.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Key"
     return respuesta
 
 
@@ -183,6 +189,87 @@ def ver_mensajes():
     return jsonify(bd.cargar_mensajes(limite))
 
 
+# ------------------------------------------------- ACCIONES (BOTONES DEL FRONT)
+
+def cargar_admin_key():
+    """La clave de administrador: variable de entorno WM_ADMIN_KEY, o el fichero
+    admin_key.txt junto a la base de datos (se crea la primera vez). No está en el código."""
+    clave = os.environ.get("WM_ADMIN_KEY", "").strip()
+    if clave:
+        return clave
+    ruta = os.path.join(CARPETA_DATOS, "admin_key.txt")
+    if os.path.exists(ruta):
+        with open(ruta, encoding="utf-8") as f:
+            clave = f.read().strip()
+    if not clave:
+        clave = secrets.token_urlsafe(12)
+        with open(ruta, "w", encoding="utf-8") as f:
+            f.write(clave)
+        os.chmod(ruta, 0o600)
+    return clave
+
+
+def admin_correcto():
+    recibida = request.headers.get("X-Admin-Key", "")
+    return bool(recibida) and hmac.compare_digest(recibida, ADMIN_KEY)
+
+
+def ordenar(accion, ws, **extra):
+    """Comprueba la clave y la estación y le pasa la orden a Central por Kafka."""
+    ws = ws.upper()
+    ip = request.remote_addr
+    if not admin_correcto():
+        log(f"[FRONT] {ip}: {accion} {ws} con una clave de administrador incorrecta")
+        return jsonify({"error": "Clave de administrador incorrecta"}), 401
+    estaciones = bd.cargar_estado_actual()
+    if ws != "TODAS" and ws not in {e["ws"] for e in estaciones}:
+        return jsonify({"error": f"La estacion {ws} no existe"}), 404
+    if not central_activa(estaciones):
+        return jsonify({"error": "WM_Central no responde: no se puede enviar la orden"}), 503
+    orden = {"accion": accion, "ws": "todas" if ws == "TODAS" else ws, "ip": ip,
+             "hora": time.time(), **extra}
+    if not publicar_clima(orden, topic=TOPIC_COMANDOS):
+        return jsonify({"error": "Kafka no disponible: no se puede enviar la orden"}), 503
+    log(f"[FRONT] {ip}: {accion} {orden['ws']}")
+    return jsonify({"ok": True, "mensaje": f"Orden enviada a WM_Central: {accion} {orden['ws']}"}), 202
+
+
+@app.get("/api/admin")
+def comprobar_admin():
+    if not admin_correcto():
+        return jsonify({"error": "Clave de administrador incorrecta"}), 401
+    return jsonify({"ok": True})
+
+
+@app.post("/api/estaciones/<ws>/riego")
+def accion_riego(ws):
+    datos = request.get_json(silent=True) or {}
+    try:
+        duracion = int(datos.get("duracion", 0))
+    except (TypeError, ValueError):
+        duracion = 0
+    if duracion <= 0 or duracion > 3600:
+        return jsonify({"error": "La duracion tiene que estar entre 1 y 3600 segundos"}), 400
+    return ordenar("riego", ws, duracion=duracion)
+
+
+@app.put("/api/estaciones/<ws>/parar")
+def accion_parar(ws):
+    return ordenar("parar", ws)
+
+
+@app.put("/api/estaciones/<ws>/reanudar")
+def accion_reanudar(ws):
+    return ordenar("reanudar", ws)
+
+
+@app.put("/api/estaciones/<ws>/cortar")
+def accion_cortar(ws):
+    if ws.upper() == "TODAS":
+        return jsonify({"error": "Cortar el riego es de una estacion concreta"}), 400
+    return ordenar("cortar", ws)
+
+
 # ------------------------------------------------------- ENDPOINTS DE WM_W
 
 @app.put("/api/clima/<ws>")
@@ -253,6 +340,8 @@ def borrar_clima(ws):
 
 if __name__ == "__main__":
     bd.crear_tablas()       # por si la API arranca antes que Central
+    ADMIN_KEY = cargar_admin_key()
+    log(f"[API_Central] Clave de administrador para los botones del Front: {ADMIN_KEY}")
     log(f"[API_Central] Escuchando en el puerto {PUERTO} (BD: {bd.RUTA_BD}, Kafka: {BROKER})")
     # threaded=True: cada petición en su hilo, así varios navegadores a la vez no se bloquean
     app.run(host="0.0.0.0", port=PUERTO, threaded=True)
