@@ -330,7 +330,7 @@ def actualizar_clima(ws):
     # 2. ¿WM_W no puede acceder al clima? -> se apunta para el Front y Central
     if error and error != error_antes:
         bd.guardar_mensaje("WM_W", f"{ws}: {error}")
-        publicar_clima({"tipo": "ERROR", "ws": ws, "ciudad": datos["ciudad"], "error": error})
+        publicar_clima({"tipo": "ERROR", "ws": ws, "ciudad": datos["ciudad"], "error": error, "ip": request.remote_addr})
     elif not error and error_antes:
         bd.guardar_mensaje("WM_W", f"{ws}: clima disponible de nuevo")
 

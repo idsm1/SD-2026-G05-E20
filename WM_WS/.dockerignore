@@ -7,3 +7,4 @@ Dockerfile
 riego_*.json
 credenciales_*.json
 *.pem
+registry.json

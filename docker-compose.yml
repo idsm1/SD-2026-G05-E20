@@ -71,6 +71,6 @@ services:
     ports:
       - "8080:8080"
       
-  volumes:
-    wm-datos:
-      name: wm-datos
+volumes:
+  wm-datos:
+    name: wm-datos
